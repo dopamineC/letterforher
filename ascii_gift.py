@@ -1261,101 +1261,71 @@ class GiftStageRenderer:
         return buf
 
     def render_start(self, t: float, exit_u: float = 0.0) -> tuple[np.ndarray, np.ndarray, str]:
-        """Cinematic 3D SDF-shaded ASCII START button with beveled metallic rim, light sweep, and bloom."""
+        """Compact, sleek 3D SDF-shaded ASCII START button with clean dark interior and light sweep."""
         buf = np.zeros((self.h, self.w, 3), dtype=np.float32)
         loop_p = 2.0 * math.pi * (t / 2.4)
         fade = 1.0 - smoothstep(0.30, 1.0, exit_u)
-        surge = 1.0 + 0.95 * math.sin(min(1.0, exit_u * 2.2) * math.pi) if exit_u > 0.0 else 1.0
+        surge = 1.0 + 0.85 * math.sin(min(1.0, exit_u * 2.2) * math.pi) if exit_u > 0.0 else 1.0
 
-        # 1. Soft atmospheric backdrop + subtle drifting stardust motes
-        r_bg = np.sqrt((self.u * 0.62) ** 2 + self.v ** 2)
-        halo = np.exp(-((r_bg / 0.52) ** 2)) * (0.14 + 0.03 * math.sin(loop_p)) * fade * surge
-        buf[..., 0] += halo * 0.95
-        buf[..., 1] += halo * 0.62
-        buf[..., 2] += halo * 0.55
-
-        for idx in range(28):
-            su = ((idx * 0.413) % 2.4) - 1.2 + 0.05 * math.sin(loop_p + idx)
-            sv = (((idx * 0.297 + t * 0.14) % 2.0) - 1.0)
-            if abs(su) < 0.58 and abs(sv) < 0.20:
+        # 1. Quiet dark sky + sparse delicate stardust motes
+        for idx in range(18):
+            su = ((idx * 0.437) % 2.4) - 1.2 + 0.04 * math.sin(loop_p + idx)
+            sv = (((idx * 0.313 + t * 0.12) % 2.0) - 1.0)
+            if abs(su) < 0.34 and abs(sv) < 0.14:
                 continue
             d2 = (self.u - su) ** 2 + (self.v - sv) ** 2
-            tw = (0.35 + 0.65 * (0.5 + 0.5 * math.sin(loop_p + idx * 1.7))) * fade
-            mote = np.exp(-(d2 / 0.00055)) * tw * 0.55
+            tw = (0.30 + 0.60 * (0.5 + 0.5 * math.sin(loop_p + idx * 1.7))) * fade
+            mote = np.exp(-(d2 / 0.00032)) * tw * 0.48
             if idx % 3 == 0:
                 buf[..., 0] += mote * 1.00
                 buf[..., 1] += mote * 0.78
                 buf[..., 2] += mote * 0.58
             else:
-                buf[..., 0] += mote * 0.68
-                buf[..., 1] += mote * 0.80
+                buf[..., 0] += mote * 0.70
+                buf[..., 1] += mote * 0.82
                 buf[..., 2] += mote * 1.00
 
-        # 2. 3D SDF Double-Beveled Pill Button (outer capsule + recessed inner glass)
-        sd_out = self._sd_round_box(self.u, self.v, 0.54, 0.155, 0.085)
-        sd_in = self._sd_round_box(self.u, self.v, 0.495, 0.118, 0.062)
+        # 2. Compact 3D Beveled Pill Button (only ~5 rows tall, ~24 cols wide)
+        sd_out = self._sd_round_box(self.u, self.v, 0.25, 0.068, 0.055)
+        sd_in = self._sd_round_box(self.u, self.v, 0.228, 0.048, 0.040)
 
-        # Soft outer bloom aura
-        out_aura = (sd_out > 0.0)
+        # Tight subtle outer glow
+        out_aura = (sd_out > 0.0) & (sd_out < 0.06)
         if np.any(out_aura):
-            ag = np.exp(-(sd_out[out_aura] / 0.075)) * (0.34 + 0.08 * math.sin(loop_p)) * fade * surge
+            ag = np.exp(-(sd_out[out_aura] / 0.022)) * (0.20 + 0.05 * math.sin(loop_p)) * fade * surge
             buf[out_aura, 0] += ag * 1.00
             buf[out_aura, 1] += ag * 0.68
-            buf[out_aura, 2] += ag * 0.50
+            buf[out_aura, 2] += ag * 0.52
 
-        # Specular light sweep gliding smoothly across the button every 2.4s
-        sweep_x = -0.95 + 1.90 * ((t / 2.4) % 1.0)
-        sweep = np.exp(-(((self.u - sweep_x) * 0.85 - self.v * 0.45) / 0.11) ** 2)
+        # Specular light sweep gliding smoothly across the rim
+        sweep_x = -0.55 + 1.10 * ((t / 2.4) % 1.0)
+        sweep = np.exp(-(((self.u - sweep_x) * 0.85 - self.v * 0.45) / 0.07) ** 2)
 
-        # Beveled metallic/rose-gold rim (-0.025 <= sd_out <= 0 and sd_in > 0)
+        # Crisp thin beveled rim
         on_rim = (sd_out <= 0.0) & (sd_in > 0.0)
         if np.any(on_rim):
-            # 3D bevel curvature & top-left directional lighting
-            rim_w = 0.042
+            rim_w = 0.022
             b_u = np.clip(-sd_out[on_rim] / rim_w, 0.0, 1.0)
             bevel_z = np.sin(b_u * math.pi)
-            dir_l = np.clip(0.55 + 0.45 * (-self.u[on_rim] * 0.7 + self.v[on_rim] * 1.8), 0.15, 1.0)
-            lum = (0.30 + 0.48 * bevel_z * dir_l + 0.55 * sweep[on_rim]) * fade * surge
+            dir_l = np.clip(0.55 + 0.45 * (-self.u[on_rim] * 1.1 + self.v[on_rim] * 2.4), 0.20, 1.0)
+            lum = (0.34 + 0.42 * bevel_z * dir_l + 0.62 * sweep[on_rim]) * fade * surge
             buf[on_rim, 0] = np.clip(lum * 1.00, 0.0, 1.0)
             buf[on_rim, 1] = np.clip(lum * 0.80, 0.0, 1.0)
-            buf[on_rim, 2] = np.clip(lum * 0.64, 0.0, 1.0)
+            buf[on_rim, 2] = np.clip(lum * 0.66, 0.0, 1.0)
 
-        # Inner frosted dark-glass panel
-        in_glass = sd_in <= 0.0
-        if np.any(in_glass):
-            scan = 0.90 + 0.10 * np.sin(self.v[in_glass] * 175.0)
-            center_glow = np.exp(-((self.u[in_glass] / 0.38) ** 2 + (self.v[in_glass] / 0.11) ** 2))
-            g_lum = (0.08 + 0.16 * center_glow + 0.22 * sweep[in_glass]) * scan * fade * surge
-            buf[in_glass, 0] = np.clip(g_lum * 0.95, 0.0, 1.0)
-            buf[in_glass, 1] = np.clip(g_lum * 0.72, 0.0, 1.0)
-            buf[in_glass, 2] = np.clip(g_lum * 0.62, 0.0, 1.0)
-
-        # Cardinal filigree accent ticks around the button
-        for tx, ty in ((-0.60, 0.0), (0.60, 0.0), (0.0, 0.21), (0.0, -0.21)):
-            td = np.sqrt(((self.u - tx) * 0.75) ** 2 + (self.v - ty) ** 2)
-            tg = np.exp(-((td / 0.022) ** 2)) * (0.50 + 0.30 * math.sin(loop_p)) * fade * surge
-            buf[..., 0] += tg * 1.00
-            buf[..., 1] += tg * 0.78
-            buf[..., 2] += tg * 0.58
-
-        # 3D SDF Play Triangle inside left of button (u in [-0.23, -0.12])
-        tri_u = self.u - (-0.23)
-        in_tri = (tri_u >= 0.0) & (tri_u <= 0.11) & (np.abs(self.v) <= 0.062 * (1.0 - tri_u / 0.11))
-        if np.any(in_tri):
-            t_shade = (0.72 + 0.28 * (1.0 - tri_u[in_tri] / 0.11) + 0.25 * sweep[in_tri]) * fade * surge
-            buf[in_tri, 0] = np.clip(t_shade * 1.00, 0.0, 1.0)
-            buf[in_tri, 1] = np.clip(t_shade * 0.88, 0.0, 1.0)
-            buf[in_tri, 2] = np.clip(t_shade * 0.74, 0.0, 1.0)
-
-        buf = fast_bloom(buf, threshold=0.45, intensity=0.46) * self.vignette[..., None]
+        buf = fast_bloom(buf, threshold=0.52, intensity=0.35) * self.vignette[..., None]
         chars, rgb_q = rgb_to_ascii(clamp(buf, 0.0, 1.0), self.cols, self.rows, self.ss)
 
-        # Crisp S T A R T label beside the 3D Play triangle
+        # Clear dark interior so ▶ START is super crisp
+        for rr in range(21, 24):
+            for cc in range(60, 76):
+                chars[rr, cc] = " "
+
         label_r = 22
-        label_c = 66
-        label_txt = "S T A R T"
+        label_txt = "▶  START"
+        label_c = (self.cols - len(label_txt)) // 2
         if exit_u <= 0.0:
-            pulse_a = 0.84 + 0.16 * math.sin(loop_p)
+            pulse_a = 0.86 + 0.14 * math.sin(loop_p)
             overlay_text(chars, rgb_q, label_r, label_c, label_txt, (255, 240, 222), pulse_a)
         else:
             ember_glyphs = "*·+':░"

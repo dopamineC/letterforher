@@ -518,8 +518,8 @@ const META = __META_JSON__;
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
     ctx.fillStyle = `rgba(255, 224, 180, ${spA.toFixed(3)})`;
-    ctx.fillText("✦", 40 * cellW, 22 * cellH, cellW);
-    ctx.fillText("✦", 95 * cellW, 22 * cellH, cellW);
+    ctx.fillText("✦", 53 * cellW, 22 * cellH, cellW);
+    ctx.fillText("✦", 82 * cellW, 22 * cellH, cellW);
     ctx.restore();
   }
 
@@ -1059,7 +1059,7 @@ const META = __META_JSON__;
     const { r, c } = getCellFromEvent(e);
     let hover = false;
     if (mode === "start") {
-      hover = (r >= 19 && r <= 26 && c >= 43 && c <= 92);
+      hover = (r >= 20 && r <= 24 && c >= 55 && c <= 80);
       startHover = hover;
     } else if (mode === "lm_enter" || mode === "lm_idle") {
       hover = true;
@@ -1086,7 +1086,7 @@ const META = __META_JSON__;
     if (paused) return;
     if (mode === "start") {
       const { r, c } = getCellFromEvent(e);
-      if (r >= 19 && r <= 26 && c >= 43 && c <= 92) beginExperience();
+      if (r >= 20 && r <= 24 && c >= 55 && c <= 80) beginExperience();
       return;
     }
     if (mode === "lm_enter" || mode === "lm_idle") {
