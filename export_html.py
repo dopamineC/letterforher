@@ -60,20 +60,6 @@ def bake_all_segments(fps: int = EXPORT_FPS) -> tuple[dict[str, str], dict]:
     stage = ag.GiftStageRenderer(interactive=True)
     cols, rows = stage.cols, stage.rows
 
-    # 0. Start Screen (3D SDF-shaded ASCII START button + exit ember dissolve)
-    print("Baking ASCII Start screen...")
-    start_idle_frames: list[tuple[np.ndarray, np.ndarray]] = []
-    n_start_idle = int(round(2.4 * fps))
-    for i in range(n_start_idle):
-        ch, rgb, _ = stage.render_start(i / fps, exit_u=0.0)
-        start_idle_frames.append((ch.copy(), rgb.copy()))
-
-    start_exit_frames: list[tuple[np.ndarray, np.ndarray]] = []
-    n_start_exit = int(round(0.9 * fps))
-    for i in range(n_start_exit):
-        ch, rgb, _ = stage.render_start(i / fps, exit_u=i / max(1, n_start_exit - 1))
-        start_exit_frames.append((ch.copy(), rgb.copy()))
-
     # 1. Act I: Intro (0 -> T_INTRO_END)
     print("Baking Act I (Intro)...")
     intro_frames: list[tuple[np.ndarray, np.ndarray]] = []
@@ -212,8 +198,6 @@ def bake_all_segments(fps: int = EXPORT_FPS) -> tuple[dict[str, str], dict]:
         outro_off_frames.append((ch.copy(), rgb.copy()))
 
     segments_raw = {
-        "start_idle": _encode_frames(start_idle_frames, cols, rows, fps),
-        "start_exit": _encode_frames(start_exit_frames, cols, rows, fps),
         "intro": _encode_frames(intro_frames, cols, rows, fps),
         "lm_enter": _encode_frames(lm_enter_frames, cols, rows, fps),
         "lm_idle": _encode_frames(lm_idle_frames, cols, rows, fps),
@@ -357,9 +341,45 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     height: 14px;
     background: rgba(255, 255, 255, 0.10);
   }
+  #start-overlay {
+    position: fixed;
+    inset: 0;
+    background: #050508;
+    z-index: 50;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: opacity 0.55s ease;
+  }
+  #start-overlay.hidden {
+    opacity: 0;
+    pointer-events: none;
+  }
+  #btn-start {
+    padding: 13px 38px;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: rgba(248, 250, 252, 0.96);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    border-radius: 999px;
+    box-shadow: 0 0 20px rgba(255, 255, 255, 0.08);
+    transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+  #btn-start:hover {
+    transform: scale(1.04);
+    background: rgba(255, 255, 255, 0.12);
+    border-color: #ffffff;
+    box-shadow: 0 0 28px rgba(255, 230, 200, 0.28);
+  }
 </style>
 </head>
 <body>
+<div id="start-overlay">
+  <button id="btn-start">▶ START</button>
+</div>
 <div id="stage-wrap">
   <canvas id="c"></canvas>
 </div>
@@ -494,42 +514,34 @@ const META = __META_JSON__;
   }
 
   // State machine matching ascii_gift.py:
-  // mode: "start" | "start_exit" | "intro" | "lm_enter" | "lm_idle" | "lm_done" | "heart_morph"
+  // mode: "intro" | "lm_enter" | "lm_idle" | "lm_done" | "heart_morph"
   //     | "l1_enter" | "l1" | "story_intro" | "l2" | "l2_blow" | "story_end" | "outro"
-  let mode = "start";
+  let mode = "intro";
   let segTime = 0;
   let lmPlucked = 0;
   let fallingPetals = []; // { idx, age } - multiple petals can fall simultaneously
   let l1Page = 0;
   let l2Page = 0;
   let blowIdx = 0;
-  let startHover = false;
-  let paused = false;
+  let started = false;
+  let paused = true;
   let last = performance.now();
 
+  const startOverlay = document.getElementById("start-overlay");
+  const btnStart = document.getElementById("btn-start");
   const controlsEl = document.getElementById("controls");
   controlsEl.style.display = "none";
 
-  function drawStartHoverGlow(t) {
-    if (!startHover) return;
-    const spA = 0.55 + 0.45 * Math.sin(t * 7.0);
-    ctx.save();
-    ctx.font = "bold 14px Consolas, 'Courier New', monospace";
-    ctx.textAlign = "left";
-    ctx.textBaseline = "top";
-    ctx.fillStyle = `rgba(255, 224, 180, ${spA.toFixed(3)})`;
-    ctx.fillText("✦", 53 * cellW, 22 * cellH, cellW);
-    ctx.fillText("✦", 82 * cellW, 22 * cellH, cellW);
-    ctx.restore();
-  }
-
   function beginExperience() {
-    if (mode !== "start") return;
-    mode = "start_exit";
+    if (started) return;
+    started = true;
+    paused = false;
     segTime = 0;
-    startHover = false;
-    canvas.style.cursor = "default";
+    last = performance.now();
+    startOverlay.classList.add("hidden");
+    controlsEl.style.display = "";
   }
+  btnStart.onclick = beginExperience;
 
   const btnPlay = document.getElementById("btn-play");
   const btnNext = document.getElementById("btn-next");
@@ -1058,10 +1070,7 @@ const META = __META_JSON__;
   canvas.addEventListener("mousemove", (e) => {
     const { r, c } = getCellFromEvent(e);
     let hover = false;
-    if (mode === "start") {
-      hover = (r >= 20 && r <= 24 && c >= 55 && c <= 80);
-      startHover = hover;
-    } else if (mode === "lm_enter" || mode === "lm_idle") {
+    if (mode === "lm_enter" || mode === "lm_idle") {
       hover = true;
     } else if (mode === "l1" || mode === "l1_enter") {
       if (Math.abs(r - META.l1_btn_row) <= 1) {
@@ -1084,11 +1093,6 @@ const META = __META_JSON__;
 
   canvas.addEventListener("click", (e) => {
     if (paused) return;
-    if (mode === "start") {
-      const { r, c } = getCellFromEvent(e);
-      if (r >= 20 && r <= 24 && c >= 55 && c <= 80) beginExperience();
-      return;
-    }
     if (mode === "lm_enter" || mode === "lm_idle") {
       pluckNextPetal();
       return;
@@ -1163,8 +1167,8 @@ const META = __META_JSON__;
   };
 
   window.addEventListener("keydown", (e) => {
-    if (mode === "start" || mode === "start_exit") {
-      if (mode === "start" && (e.code === "Space" || e.key === "Enter")) {
+    if (!started) {
+      if (e.code === "Space" || e.key === "Enter") {
         e.preventDefault();
         beginExperience();
       }
@@ -1194,25 +1198,7 @@ const META = __META_JSON__;
         fallingPetals = fallingPetals.filter((p) => p.age <= 4.5);
       }
 
-      if (mode === "start") {
-        const N = segs.start_idle.nFrames;
-        const fi = Math.floor(segTime * fps) % N;
-        redrawn = showSegFrame("start_idle", fi);
-        if (startHover) {
-          if (!redrawn) redrawFull();
-          drawStartHoverGlow(segTime);
-        }
-      } else if (mode === "start_exit") {
-        const f = Math.floor(segTime * fps);
-        if (f >= segs.start_exit.nFrames) {
-          mode = "intro";
-          segTime = 0;
-          controlsEl.style.display = "";
-          redrawn = showSegFrame("intro", 0);
-        } else {
-          redrawn = showSegFrame("start_exit", f);
-        }
-      } else if (mode === "intro") {
+      if (mode === "intro") {
         const f = Math.floor(segTime * fps);
         if (f >= segs.intro.nFrames) {
           mode = "lm_enter";
