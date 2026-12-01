@@ -60,6 +60,20 @@ def bake_all_segments(fps: int = EXPORT_FPS) -> tuple[dict[str, str], dict]:
     stage = ag.GiftStageRenderer(interactive=True)
     cols, rows = stage.cols, stage.rows
 
+    # 0. Start Screen (3D SDF-shaded ASCII START button + exit ember dissolve)
+    print("Baking ASCII Start screen...")
+    start_idle_frames: list[tuple[np.ndarray, np.ndarray]] = []
+    n_start_idle = int(round(2.4 * fps))
+    for i in range(n_start_idle):
+        ch, rgb, _ = stage.render_start(i / fps, exit_u=0.0)
+        start_idle_frames.append((ch.copy(), rgb.copy()))
+
+    start_exit_frames: list[tuple[np.ndarray, np.ndarray]] = []
+    n_start_exit = int(round(0.9 * fps))
+    for i in range(n_start_exit):
+        ch, rgb, _ = stage.render_start(i / fps, exit_u=i / max(1, n_start_exit - 1))
+        start_exit_frames.append((ch.copy(), rgb.copy()))
+
     # 1. Act I: Intro (0 -> T_INTRO_END)
     print("Baking Act I (Intro)...")
     intro_frames: list[tuple[np.ndarray, np.ndarray]] = []
@@ -198,6 +212,8 @@ def bake_all_segments(fps: int = EXPORT_FPS) -> tuple[dict[str, str], dict]:
         outro_off_frames.append((ch.copy(), rgb.copy()))
 
     segments_raw = {
+        "start_idle": _encode_frames(start_idle_frames, cols, rows, fps),
+        "start_exit": _encode_frames(start_exit_frames, cols, rows, fps),
         "intro": _encode_frames(intro_frames, cols, rows, fps),
         "lm_enter": _encode_frames(lm_enter_frames, cols, rows, fps),
         "lm_idle": _encode_frames(lm_idle_frames, cols, rows, fps),
@@ -494,118 +510,17 @@ const META = __META_JSON__;
   const controlsEl = document.getElementById("controls");
   controlsEl.style.display = "none";
 
-  const START_STARS = Array.from({ length: 78 }, (_, i) => ({
-    r: ((i * 37 + 13) % (rows - 4)) + 2,
-    c: ((i * 73 + 29) % (cols - 6)) + 3,
-    phase: (i * 1.37) % 6.28,
-    speed: 0.9 + (i % 5) * 0.35,
-    drift: 0.4 + (i % 4) * 0.25,
-    ch: ["·", ".", "+", "*", "✦"][i % 5],
-    warm: i % 3 === 0,
-  }));
-
-  function drawAsciiStartScreen(t, exitU) {
-    ctx.fillStyle = "#050508";
-    ctx.fillRect(0, 0, cols * cellW, rows * cellH);
-
-    const fadeAll = 1.0 - smoothstepJS(0.35, 1.0, exitU);
-    if (fadeAll <= 0.01) return;
-
-    const fadeIn = smoothstepJS(0.0, 1.2, t);
+  function drawStartHoverGlow(t) {
+    if (!startHover) return;
+    const spA = 0.55 + 0.45 * Math.sin(t * 7.0);
+    ctx.save();
+    ctx.font = "bold 14px Consolas, 'Courier New', monospace";
     ctx.textAlign = "left";
     ctx.textBaseline = "top";
-    ctx.font = "14px Consolas, 'Courier New', monospace";
-
-    // Soft radial ambient glow behind the ASCII start box
-    const cxPx = (cols * 0.5) * cellW;
-    const cyPx = (rows * 0.5) * cellH;
-    const rad = ctx.createRadialGradient(cxPx, cyPx, 10, cxPx, cyPx, 280);
-    const glowBoost = startHover ? 0.14 : 0.08;
-    rad.addColorStop(0, `rgba(255, 200, 165, ${(glowBoost * fadeIn * fadeAll).toFixed(3)})`);
-    rad.addColorStop(0.55, `rgba(140, 165, 225, ${(0.04 * fadeIn * fadeAll).toFixed(3)})`);
-    rad.addColorStop(1, "rgba(5, 5, 8, 0)");
-    ctx.fillStyle = rad;
-    ctx.fillRect(0, 0, cols * cellW, rows * cellH);
-
-    // Twinkling ASCII stars
-    for (const s of START_STARS) {
-      const rr = (s.r - t * s.drift + rows * 10) % rows;
-      const rrInt = Math.floor(rr);
-      if (rrInt >= 19 && rrInt <= 25 && s.c >= 54 && s.c <= 81) continue;
-      const tw = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
-      const a = tw * fadeIn * fadeAll;
-      if (a <= 0.03) continue;
-      const dy = exitU > 0 ? -exitU * (18 + (s.phase * 5)) : 0;
-      ctx.fillStyle = s.warm
-        ? `rgba(255, 220, 185, ${a.toFixed(3)})`
-        : `rgba(195, 215, 250, ${a.toFixed(3)})`;
-      ctx.fillText(s.ch, s.c * cellW, rrInt * cellH + dy, cellW);
-    }
-
-    // Subtle CRT frame corners
-    const cornerA = 0.24 * fadeIn * fadeAll;
-    ctx.fillStyle = `rgba(165, 180, 215, ${cornerA.toFixed(3)})`;
-    const corners = [
-      [2, 4, "╭───"], [2, cols - 8, "───╮"],
-      [rows - 3, 4, "╰───"], [rows - 3, cols - 8, "───╯"],
-    ];
-    for (const [cr, cc, txt] of corners) {
-      for (let i = 0; i < txt.length; i++) {
-        ctx.fillText(txt[i], (cc + i) * cellW, cr * cellH, cellW);
-      }
-    }
-
-    // Centered ASCII START button box (rows 21..23, cols 57..77)
-    const boxLines = [
-      "╭───────────────────╮",
-      "│     ▶  START      │",
-      "╰───────────────────╯",
-    ];
-    const r0 = 21;
-    const c0 = Math.floor((cols - boxLines[0].length) / 2);
-    const pulse = 0.76 + 0.24 * Math.sin(t * 2.4);
-    const emberGlyphs = "*·+':░";
-
-    ctx.font = "bold 14px Consolas, 'Courier New', monospace";
-    for (let li = 0; li < boxLines.length; li++) {
-      const line = boxLines[li];
-      const rr = r0 + li;
-      for (let ci = 0; ci < line.length; ci++) {
-        const ch = line[ci];
-        if (ch === " ") continue;
-        const cc = c0 + ci;
-        if (exitU > 0) {
-          const hSeed = ((rr * 31 + cc * 17) % 100) / 100.0;
-          const locU = Math.max(0, Math.min(1, (exitU - 0.18 * hSeed) / 0.82));
-          const fE = (1.0 - smoothstepJS(0.35, 1.0, locU)) * fadeIn;
-          if (fE <= 0.04) continue;
-          const dx = (Math.sin(hSeed * 6.28) * 18) * locU;
-          const dy = -(12 + 24 * hSeed) * locU;
-          const gCh = locU < 0.25 ? ch : emberGlyphs[(rr + ci) % emberGlyphs.length];
-          const gCol = Math.round(232 * (1 - 0.5 * locU));
-          const bCol = Math.round(200 * (1 - 0.85 * locU));
-          ctx.fillStyle = `rgba(255, ${gCol}, ${bCol}, ${fE.toFixed(3)})`;
-          ctx.fillText(gCh, cc * cellW + dx, rr * cellH + dy, cellW);
-        } else {
-          const isText = li === 1 && ci >= 5 && ci <= 15;
-          const baseA = (isText ? 0.98 : (startHover ? 0.90 : 0.58)) * pulse * fadeIn;
-          ctx.fillStyle = isText
-            ? `rgba(255, 240, 220, ${baseA.toFixed(3)})`
-            : (startHover
-              ? `rgba(255, 210, 170, ${baseA.toFixed(3)})`
-              : `rgba(195, 210, 235, ${baseA.toFixed(3)})`);
-          ctx.fillText(ch, cc * cellW, rr * cellH, cellW);
-        }
-      }
-    }
-
-    // Subtle hover sparkles beside the ASCII box
-    if (startHover && exitU <= 0) {
-      const spA = (0.55 + 0.45 * Math.sin(t * 7.0)) * fadeIn;
-      ctx.fillStyle = `rgba(255, 220, 175, ${spA.toFixed(3)})`;
-      ctx.fillText("✦", (c0 - 3) * cellW, (r0 + 1) * cellH, cellW);
-      ctx.fillText("✦", (c0 + boxLines[0].length + 2) * cellW, (r0 + 1) * cellH, cellW);
-    }
+    ctx.fillStyle = `rgba(255, 224, 180, ${spA.toFixed(3)})`;
+    ctx.fillText("✦", 40 * cellW, 22 * cellH, cellW);
+    ctx.fillText("✦", 95 * cellW, 22 * cellH, cellW);
+    ctx.restore();
   }
 
   function beginExperience() {
@@ -1144,7 +1059,7 @@ const META = __META_JSON__;
     const { r, c } = getCellFromEvent(e);
     let hover = false;
     if (mode === "start") {
-      hover = (r >= 20 && r <= 24 && c >= 55 && c <= 80);
+      hover = (r >= 19 && r <= 26 && c >= 43 && c <= 92);
       startHover = hover;
     } else if (mode === "lm_enter" || mode === "lm_idle") {
       hover = true;
@@ -1171,7 +1086,7 @@ const META = __META_JSON__;
     if (paused) return;
     if (mode === "start") {
       const { r, c } = getCellFromEvent(e);
-      if (r >= 20 && r <= 24 && c >= 55 && c <= 80) beginExperience();
+      if (r >= 19 && r <= 26 && c >= 43 && c <= 92) beginExperience();
       return;
     }
     if (mode === "lm_enter" || mode === "lm_idle") {
@@ -1280,15 +1195,22 @@ const META = __META_JSON__;
       }
 
       if (mode === "start") {
-        drawAsciiStartScreen(segTime, 0);
+        const N = segs.start_idle.nFrames;
+        const fi = Math.floor(segTime * fps) % N;
+        redrawn = showSegFrame("start_idle", fi);
+        if (startHover) {
+          if (!redrawn) redrawFull();
+          drawStartHoverGlow(segTime);
+        }
       } else if (mode === "start_exit") {
-        const exitU = Math.min(1.0, segTime / 0.85);
-        drawAsciiStartScreen(segTime + 2.0, exitU);
-        if (segTime >= 0.85) {
+        const f = Math.floor(segTime * fps);
+        if (f >= segs.start_exit.nFrames) {
           mode = "intro";
           segTime = 0;
           controlsEl.style.display = "";
           redrawn = showSegFrame("intro", 0);
+        } else {
+          redrawn = showSegFrame("start_exit", f);
         }
       } else if (mode === "intro") {
         const f = Math.floor(segTime * fps);
