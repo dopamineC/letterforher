@@ -277,7 +277,7 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Cinematic ASCII Gift ♥</title>
+<title>for you</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -341,45 +341,9 @@ HTML_TEMPLATE = """<!DOCTYPE html>
     height: 14px;
     background: rgba(255, 255, 255, 0.10);
   }
-  #start-overlay {
-    position: fixed;
-    inset: 0;
-    background: #050508;
-    z-index: 50;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: opacity 0.65s ease;
-  }
-  #start-overlay.hidden {
-    opacity: 0;
-    pointer-events: none;
-  }
-  #btn-start {
-    padding: 13px 38px;
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-    color: rgba(248, 250, 252, 0.94);
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    border-radius: 999px;
-    box-shadow: 0 0 28px rgba(255, 210, 175, 0.12);
-    transition: transform 0.22s ease, background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
-  }
-  #btn-start:hover {
-    transform: scale(1.04);
-    background: rgba(255, 255, 255, 0.11);
-    border-color: rgba(255, 225, 195, 0.50);
-    box-shadow: 0 0 36px rgba(255, 210, 175, 0.25);
-  }
 </style>
 </head>
 <body>
-<div id="start-overlay">
-  <button id="btn-start">▶ Start</button>
-</div>
 <div id="stage-wrap">
   <canvas id="c"></canvas>
 </div>
@@ -514,34 +478,143 @@ const META = __META_JSON__;
   }
 
   // State machine matching ascii_gift.py:
-  // mode: "intro" | "lm_enter" | "lm_idle" | "lm_done" | "heart_morph"
+  // mode: "start" | "start_exit" | "intro" | "lm_enter" | "lm_idle" | "lm_done" | "heart_morph"
   //     | "l1_enter" | "l1" | "story_intro" | "l2" | "l2_blow" | "story_end" | "outro"
-  let mode = "intro";
+  let mode = "start";
   let segTime = 0;
   let lmPlucked = 0;
   let fallingPetals = []; // { idx, age } - multiple petals can fall simultaneously
   let l1Page = 0;
   let l2Page = 0;
   let blowIdx = 0;
-  let started = false;
-  let paused = true;
+  let startHover = false;
+  let paused = false;
   let last = performance.now();
 
-  const startOverlay = document.getElementById("start-overlay");
-  const btnStart = document.getElementById("btn-start");
   const controlsEl = document.getElementById("controls");
   controlsEl.style.display = "none";
 
-  function beginExperience() {
-    if (started) return;
-    started = true;
-    paused = false;
-    segTime = 0;
-    last = performance.now();
-    startOverlay.classList.add("hidden");
-    controlsEl.style.display = "";
+  const START_STARS = Array.from({ length: 78 }, (_, i) => ({
+    r: ((i * 37 + 13) % (rows - 4)) + 2,
+    c: ((i * 73 + 29) % (cols - 6)) + 3,
+    phase: (i * 1.37) % 6.28,
+    speed: 0.9 + (i % 5) * 0.35,
+    drift: 0.4 + (i % 4) * 0.25,
+    ch: ["·", ".", "+", "*", "✦"][i % 5],
+    warm: i % 3 === 0,
+  }));
+
+  function drawAsciiStartScreen(t, exitU) {
+    ctx.fillStyle = "#050508";
+    ctx.fillRect(0, 0, cols * cellW, rows * cellH);
+
+    const fadeAll = 1.0 - smoothstepJS(0.35, 1.0, exitU);
+    if (fadeAll <= 0.01) return;
+
+    const fadeIn = smoothstepJS(0.0, 1.2, t);
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.font = "14px Consolas, 'Courier New', monospace";
+
+    // Soft radial ambient glow behind the ASCII start box
+    const cxPx = (cols * 0.5) * cellW;
+    const cyPx = (rows * 0.5) * cellH;
+    const rad = ctx.createRadialGradient(cxPx, cyPx, 10, cxPx, cyPx, 280);
+    const glowBoost = startHover ? 0.14 : 0.08;
+    rad.addColorStop(0, `rgba(255, 200, 165, ${(glowBoost * fadeIn * fadeAll).toFixed(3)})`);
+    rad.addColorStop(0.55, `rgba(140, 165, 225, ${(0.04 * fadeIn * fadeAll).toFixed(3)})`);
+    rad.addColorStop(1, "rgba(5, 5, 8, 0)");
+    ctx.fillStyle = rad;
+    ctx.fillRect(0, 0, cols * cellW, rows * cellH);
+
+    // Twinkling ASCII stars
+    for (const s of START_STARS) {
+      const rr = (s.r - t * s.drift + rows * 10) % rows;
+      const rrInt = Math.floor(rr);
+      if (rrInt >= 19 && rrInt <= 25 && s.c >= 54 && s.c <= 81) continue;
+      const tw = 0.22 + 0.55 * (0.5 + 0.5 * Math.sin(t * s.speed + s.phase));
+      const a = tw * fadeIn * fadeAll;
+      if (a <= 0.03) continue;
+      const dy = exitU > 0 ? -exitU * (18 + (s.phase * 5)) : 0;
+      ctx.fillStyle = s.warm
+        ? `rgba(255, 220, 185, ${a.toFixed(3)})`
+        : `rgba(195, 215, 250, ${a.toFixed(3)})`;
+      ctx.fillText(s.ch, s.c * cellW, rrInt * cellH + dy, cellW);
+    }
+
+    // Subtle CRT frame corners
+    const cornerA = 0.24 * fadeIn * fadeAll;
+    ctx.fillStyle = `rgba(165, 180, 215, ${cornerA.toFixed(3)})`;
+    const corners = [
+      [2, 4, "╭───"], [2, cols - 8, "───╮"],
+      [rows - 3, 4, "╰───"], [rows - 3, cols - 8, "───╯"],
+    ];
+    for (const [cr, cc, txt] of corners) {
+      for (let i = 0; i < txt.length; i++) {
+        ctx.fillText(txt[i], (cc + i) * cellW, cr * cellH, cellW);
+      }
+    }
+
+    // Centered ASCII START button box (rows 21..23, cols 57..77)
+    const boxLines = [
+      "╭───────────────────╮",
+      "│     ▶  START      │",
+      "╰───────────────────╯",
+    ];
+    const r0 = 21;
+    const c0 = Math.floor((cols - boxLines[0].length) / 2);
+    const pulse = 0.76 + 0.24 * Math.sin(t * 2.4);
+    const emberGlyphs = "*·+':░";
+
+    ctx.font = "bold 14px Consolas, 'Courier New', monospace";
+    for (let li = 0; li < boxLines.length; li++) {
+      const line = boxLines[li];
+      const rr = r0 + li;
+      for (let ci = 0; ci < line.length; ci++) {
+        const ch = line[ci];
+        if (ch === " ") continue;
+        const cc = c0 + ci;
+        if (exitU > 0) {
+          const hSeed = ((rr * 31 + cc * 17) % 100) / 100.0;
+          const locU = Math.max(0, Math.min(1, (exitU - 0.18 * hSeed) / 0.82));
+          const fE = (1.0 - smoothstepJS(0.35, 1.0, locU)) * fadeIn;
+          if (fE <= 0.04) continue;
+          const dx = (Math.sin(hSeed * 6.28) * 18) * locU;
+          const dy = -(12 + 24 * hSeed) * locU;
+          const gCh = locU < 0.25 ? ch : emberGlyphs[(rr + ci) % emberGlyphs.length];
+          const gCol = Math.round(232 * (1 - 0.5 * locU));
+          const bCol = Math.round(200 * (1 - 0.85 * locU));
+          ctx.fillStyle = `rgba(255, ${gCol}, ${bCol}, ${fE.toFixed(3)})`;
+          ctx.fillText(gCh, cc * cellW + dx, rr * cellH + dy, cellW);
+        } else {
+          const isText = li === 1 && ci >= 5 && ci <= 15;
+          const baseA = (isText ? 0.98 : (startHover ? 0.90 : 0.58)) * pulse * fadeIn;
+          ctx.fillStyle = isText
+            ? `rgba(255, 240, 220, ${baseA.toFixed(3)})`
+            : (startHover
+              ? `rgba(255, 210, 170, ${baseA.toFixed(3)})`
+              : `rgba(195, 210, 235, ${baseA.toFixed(3)})`);
+          ctx.fillText(ch, cc * cellW, rr * cellH, cellW);
+        }
+      }
+    }
+
+    // Subtle hover sparkles beside the ASCII box
+    if (startHover && exitU <= 0) {
+      const spA = (0.55 + 0.45 * Math.sin(t * 7.0)) * fadeIn;
+      ctx.fillStyle = `rgba(255, 220, 175, ${spA.toFixed(3)})`;
+      ctx.fillText("✦", (c0 - 3) * cellW, (r0 + 1) * cellH, cellW);
+      ctx.fillText("✦", (c0 + boxLines[0].length + 2) * cellW, (r0 + 1) * cellH, cellW);
+    }
   }
-  btnStart.onclick = beginExperience;
+
+  function beginExperience() {
+    if (mode !== "start") return;
+    mode = "start_exit";
+    segTime = 0;
+    startHover = false;
+    canvas.style.cursor = "default";
+  }
 
   const btnPlay = document.getElementById("btn-play");
   const btnNext = document.getElementById("btn-next");
@@ -1070,7 +1143,10 @@ const META = __META_JSON__;
   canvas.addEventListener("mousemove", (e) => {
     const { r, c } = getCellFromEvent(e);
     let hover = false;
-    if (mode === "lm_enter" || mode === "lm_idle") {
+    if (mode === "start") {
+      hover = (r >= 20 && r <= 24 && c >= 55 && c <= 80);
+      startHover = hover;
+    } else if (mode === "lm_enter" || mode === "lm_idle") {
       hover = true;
     } else if (mode === "l1" || mode === "l1_enter") {
       if (Math.abs(r - META.l1_btn_row) <= 1) {
@@ -1093,6 +1169,11 @@ const META = __META_JSON__;
 
   canvas.addEventListener("click", (e) => {
     if (paused) return;
+    if (mode === "start") {
+      const { r, c } = getCellFromEvent(e);
+      if (r >= 20 && r <= 24 && c >= 55 && c <= 80) beginExperience();
+      return;
+    }
     if (mode === "lm_enter" || mode === "lm_idle") {
       pluckNextPetal();
       return;
@@ -1167,8 +1248,8 @@ const META = __META_JSON__;
   };
 
   window.addEventListener("keydown", (e) => {
-    if (!started) {
-      if (e.code === "Space" || e.key === "Enter") {
+    if (mode === "start" || mode === "start_exit") {
+      if (mode === "start" && (e.code === "Space" || e.key === "Enter")) {
         e.preventDefault();
         beginExperience();
       }
@@ -1198,7 +1279,18 @@ const META = __META_JSON__;
         fallingPetals = fallingPetals.filter((p) => p.age <= 4.5);
       }
 
-      if (mode === "intro") {
+      if (mode === "start") {
+        drawAsciiStartScreen(segTime, 0);
+      } else if (mode === "start_exit") {
+        const exitU = Math.min(1.0, segTime / 0.85);
+        drawAsciiStartScreen(segTime + 2.0, exitU);
+        if (segTime >= 0.85) {
+          mode = "intro";
+          segTime = 0;
+          controlsEl.style.display = "";
+          redrawn = showSegFrame("intro", 0);
+        }
+      } else if (mode === "intro") {
         const f = Math.floor(segTime * fps);
         if (f >= segs.intro.nFrames) {
           mode = "lm_enter";
